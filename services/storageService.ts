@@ -260,15 +260,45 @@ const SupabaseService = {
 
   getCards: async (userId: string, mode: 'mine' | 'community' = 'mine'): Promise<BusinessCard[]> => {
       if (!supabase) return [];
-      let query = supabase.from('business_cards').select('*');
-      if (mode === 'mine') {
-          query = query.eq('user_id', userId);
-      } else {
-          query = query.neq('user_id', userId).limit(50);
-      }
-      const { data, error } = await query.order('created_at', { ascending: false });
-      if (error) throw error;
-      if (!data) return [];
+     
+let data: any[] = [];
+
+if (mode === 'mine') {
+  const { data: mineData, error } = await supabase
+    .from('business_cards')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+
+  if (error) throw error;
+
+  data = mineData || [];
+
+} else {
+  const pageSize = 200;
+  let offset = 0;
+
+  while (true) {
+    const { data: batch, error } = await supabase
+      .from('business_cards')
+      .select('*')
+      .neq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(offset, offset + pageSize - 1);
+
+    if (error) throw error;
+
+    if (!batch || batch.length === 0) break;
+
+    data.push(...batch);
+
+    if (batch.length < pageSize) break;
+
+    offset += pageSize;
+  }
+}
+
       return data.map((d: any) => ({
           id: d.id,
           userId: d.user_id,
