@@ -54,34 +54,70 @@ const AddCard: React.FC = () => {
     }
   }, [id]);
 
-  const fetchCoordinates = async (address: string): Promise<{lat: number, lng: number} | null> => {
-    try {
-        const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(address)}&limit=1`);
-        const data = await res.json();
-        if (data.features && data.features.length > 0) {
-            const coords = data.features[0].geometry.coordinates;
-            return { lat: coords[1], lng: coords[0] };
-        }
-    } catch (e) {
-        console.warn("Photon geocoding failed", e);
-    }
-    return null;
-  };
+ 
+const fetchCoordinates = async (
+  address: string
+): Promise<{ lat: number; lng: number } | null> => {
+  const response = await fetch(
+    `/api/geocode?q=${encodeURIComponent(address)}`
+  );
 
-  const handleManualGeocode = async (addressToSearch?: string) => {
-      const addr = addressToSearch || formData.address;
-      if (!addr) return null;
-      setIsGeocoding(true);
-      const coords = await fetchCoordinates(addr);
-      if (coords) {
-          setFormData(prev => ({ ...prev, lat: coords.lat, lng: coords.lng }));
-          setError(null);
-      } else {
-          setError("Indirizzo non trovato sulla mappa.");
-      }
-      setIsGeocoding(false);
-      return coords;
+  if (!response.ok) {
+    throw new Error(
+      "Servizio di geolocalizzazione non disponibile."
+    );
+  }
+
+  const data = await response.json();
+
+  if (!data.features || data.features.length === 0) {
+    return null;
+  }
+
+  const coords = data.features[0].geometry.coordinates;
+
+  return {
+    lat: coords[1],
+    lng: coords[0]
   };
+};
+
+
+  
+const handleManualGeocode = async (addressToSearch?: string) => {
+  const addr = addressToSearch || formData.address;
+  if (!addr?.trim()) return null;
+
+  setIsGeocoding(true);
+  setError(null);
+
+  try {
+    const coords = await fetchCoordinates(addr);
+
+    if (coords) {
+      setFormData(prev => ({
+        ...prev,
+        lat: coords.lat,
+        lng: coords.lng
+      }));
+      return coords;
+    }
+
+    setError("Indirizzo non trovato sulla mappa.");
+    return null;
+
+  } catch (error) {
+    console.error("Errore geolocalizzazione:", error);
+    setError(
+      "Servizio di geolocalizzazione temporaneamente non disponibile. Riprova."
+    );
+    return null;
+
+  } finally {
+    setIsGeocoding(false);
+  }
+};
+
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -105,13 +141,23 @@ const AddCard: React.FC = () => {
         let finalLat = extracted.lat;
         let finalLng = extracted.lng;
 
-        if ((!finalLat || !finalLng) && extracted.address) {
-            const coords = await fetchCoordinates(extracted.address);
-            if (coords) {
-                finalLat = coords.lat;
-                finalLng = coords.lng;
-            }
-        }
+       
+if ((!finalLat || !finalLng) && extracted.address) {
+  try {
+    const coords = await fetchCoordinates(extracted.address);
+
+    if (coords) {
+      finalLat = coords.lat;
+      finalLng = coords.lng;
+    }
+  } catch (error) {
+    console.warn(
+      "Geolocalizzazione automatica non riuscita:",
+      error
+    );
+  }
+}
+
 
         setFormData(prev => ({
           ...prev,
