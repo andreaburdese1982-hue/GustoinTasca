@@ -20,29 +20,53 @@ const Layout: React.FC<LayoutProps> = ({ children, onLogout }) => {
   const [aiResponse, setAiResponse] = useState('');
   const [isAiThinking, setIsAiThinking] = useState(false);
 
-  const handleAiAsk = async (e: React.FormEvent) => {
-      e.preventDefault();
-      if (!aiQuery.trim()) return;
+const [aiScope, setAiScope] = useState<'mine' | 'community'>('mine');
 
-      setIsAiThinking(true);
-      setAiResponse('');
-      
-      try {
-          // Fetch context data fresh from storage when needed
-          const currentUser = await storageService.getCurrentUser();
-          if (currentUser) {
-              const cards = await storageService.getCards(currentUser.id, 'mine');
-              const response = await askAiConcierge(aiQuery, cards);
-              setAiResponse(response);
-          } else {
-              setAiResponse("Errore utente non identificato.");
-          }
-      } catch (e) {
-          setAiResponse("Errore nel contattare l'IA.");
-      } finally {
-          setIsAiThinking(false);
-      }
-  };
+const handleAiScopeChange = (scope: 'mine' | 'community') => {
+    if (isAiThinking) return;
+    setAiScope(scope);
+    setAiResponse('');
+};
+
+  
+const handleAiAsk = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!aiQuery.trim() || isAiThinking) return;
+
+    setIsAiThinking(true);
+    setAiResponse('');
+
+    try {
+        const currentUser = await storageService.getCurrentUser();
+
+        if (!currentUser) {
+            setAiResponse("Errore: utente non identificato.");
+            return;
+        }
+
+        const cards = await storageService.getCards(
+            currentUser.id,
+            aiScope
+        );
+
+        const response = await askAiConcierge(
+            aiQuery,
+            cards,
+            aiScope
+        );
+
+        setAiResponse(response);
+
+    } catch (error) {
+        console.error("Errore Concierge:", error);
+        setAiResponse(
+            "Impossibile recuperare i dati o contattare il Concierge. Riprova."
+        );
+    } finally {
+        setIsAiThinking(false);
+    }
+};
+
 
   const NavItem = ({ to, icon: Icon, label, onClick }: { to?: string, icon: any, label: string, onClick?: () => void }) => {
     const isActive = to ? location.pathname === to : false;
@@ -120,7 +144,45 @@ const Layout: React.FC<LayoutProps> = ({ children, onLogout }) => {
                       </button>
                   </div>
 
-                  {/* Chat Area */}
+                  
+{/* AI Scope Selector */}
+<div className="p-3 bg-white border-b border-gray-100">
+    <div className="flex bg-gray-100 rounded-xl p-1 gap-1">
+        <button
+            type="button"
+            disabled={isAiThinking}
+            onClick={() => handleAiScopeChange('mine')}
+            className={`flex-1 py-2 px-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 ${
+                aiScope === 'mine'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-gray-600 hover:bg-gray-200'
+            }`}
+        >
+            I Miei Luoghi
+        </button>
+
+        <button
+            type="button"
+            disabled={isAiThinking}
+            onClick={() => handleAiScopeChange('community')}
+            className={`flex-1 py-2 px-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 ${
+                aiScope === 'community'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-gray-600 hover:bg-gray-200'
+            }`}
+        >
+            Community
+        </button>
+    </div>
+
+    <p className="text-xs text-center text-gray-500 mt-2">
+        {aiScope === 'mine'
+            ? 'Consigli basati sui tuoi luoghi personali.'
+            : 'Consigli basati sui luoghi condivisi dagli altri utenti.'}
+    </p>
+</div>
+
+                {/* Chat Area */}
                   <div className="p-4 flex-1 overflow-y-auto bg-gray-50 min-h-[200px]">
                       {aiResponse ? (
                           <div className="bg-white p-4 rounded-xl shadow-sm border border-indigo-100 text-gray-700 leading-relaxed text-sm">
