@@ -2,7 +2,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { storageService } from '../services/storageService';
 import { BusinessCard, PlaceType, User } from '../types';
-import { Loader2, Users, User as UserIcon, Utensils, Bed, Ticket } from 'lucide-react';
+import { Loader2, Users, User as UserIcon, Utensils, Bed, Ticket, LocateFixed } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 // Declare Leaflet global variable since we loaded it via CDN
@@ -32,7 +32,10 @@ const MapView: React.FC = () => {
     const mapContainerRef = useRef<HTMLDivElement>(null);
     const mapInstanceRef = useRef<any>(null);
     const markersRef = useRef<any[]>([]); // Keep track of markers to remove them efficiently
-    const [validLocationsCount, setValidLocationsCount] = useState(0);
+  const [validLocationsCount, setValidLocationsCount] = useState(0);
+const [isLocating, setIsLocating] = useState(false);
+const [locationError, setLocationError] = useState('');
+const userLocationMarkerRef = useRef<any>(null);
 
     // 1. Fetch User & Data
     useEffect(() => {
@@ -82,6 +85,82 @@ const MapView: React.FC = () => {
             delete window.handleClosePopup;
         };
     }, [cards, user]);
+
+    // Geolocalizzazione dello smartphone
+    const handleLocateMe = () => {
+        if (!navigator.geolocation) {
+            setLocationError("Il dispositivo non supporta la geolocalizzazione.");
+            return;
+        }
+
+        if (!mapInstanceRef.current) {
+            setLocationError("La mappa non è ancora pronta.");
+            return;
+        }
+
+        setIsLocating(true);
+        setLocationError('');
+
+        navigator.geolocation.getCurrentPosition(
+            (position) => {
+                const { latitude, longitude, accuracy } = position.coords;
+                const map = mapInstanceRef.current;
+
+                if (!map) {
+                    setIsLocating(false);
+                    return;
+                }
+
+                // Rimuove l'eventuale indicatore precedente
+                if (userLocationMarkerRef.current) {
+                    map.removeLayer(userLocationMarkerRef.current);
+                }
+
+                // Pallino blu sulla posizione attuale
+                userLocationMarkerRef.current = L.circleMarker(
+                    [latitude, longitude],
+                    {
+                        radius: 9,
+                        color: '#ffffff',
+                        weight: 3,
+                        fillColor: '#2563eb',
+                        fillOpacity: 1
+                    }
+                ).addTo(map);
+
+                userLocationMarkerRef.current.bindPopup(
+                    "La tua posizione attuale"
+                );
+
+                // Centra la mappa sulla posizione
+                map.setView([latitude, longitude], 13);
+
+                setIsLocating(false);
+            },
+            (error) => {
+                if (error.code === 1) {
+                    setLocationError(
+                        "Permesso GPS negato. Abilita la posizione nel browser."
+                    );
+                } else if (error.code === 2) {
+                    setLocationError(
+                        "Posizione non disponibile. Controlla il GPS."
+                    );
+                } else {
+                    setLocationError(
+                        "Impossibile ottenere la posizione. Riprova."
+                    );
+                }
+
+                setIsLocating(false);
+            },
+            {
+                enableHighAccuracy: true,
+                timeout: 15000,
+                maximumAge: 60000
+            }
+        );
+    };
 
     // 3. Toggle Filters
     const toggleFilter = (type: PlaceType) => {
@@ -198,13 +277,22 @@ const MapView: React.FC = () => {
 
         setValidLocationsCount(count);
 
-        // Adjust Zoom only if markers exist and it's the first load or mode switch
-        setTimeout(() => {
-            map.invalidateSize();
-            if (count > 0 && bounds.isValid()) {
-                map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
-            }
-        }, 300);
+        
+    // Aggiorna la dimensione della mappa senza annullare
+    // un'eventuale localizzazione GPS.
+    const timer = setTimeout(() => {
+        map.invalidateSize();
+
+        if (count > 0 && bounds.isValid()) {
+            map.fitBounds(bounds, {
+                padding: [50, 50],
+                maxZoom: 15
+            });
+        }
+    }, 300);
+
+    return () => clearTimeout(timer);
+
 
     }, [cards, isLoading, activeFilters, viewMode]); // Re-run when filters or data change
 
@@ -227,7 +315,42 @@ const MapView: React.FC = () => {
 
     return (
         <div className="h-full flex flex-col relative w-full" style={{ minHeight: '100%' }}>
-            
+           
+{/* Pulsante GPS - Localizzami */}
+<div className="absolute top-24 left-3 z-[400]">
+    <button
+        type="button"
+        onClick={handleLocateMe}
+        disabled={isLocating}
+        title="Trova la mia posizione"
+        aria-label="Trova la mia posizione"
+        className="w-10 h-10 bg-white rounded-lg shadow-lg border border-gray-200 flex items-center justify-center text-blue-600 hover:bg-blue-50 disabled:opacity-50"
+    >
+        {isLocating ? (
+            <Loader2 size={21} className="animate-spin" />
+        ) : (
+            <LocateFixed size={21} />
+        )}
+    </button>
+</div>
+
+{/* Eventuale errore di geolocalizzazione */}
+{locationError && (
+    <div className="absolute top-36 left-3 right-3 z-[500] bg-white border border-red-200 rounded-xl shadow-lg p-3 text-sm text-red-600">
+        <div className="flex items-start justify-between gap-2">
+            <span>{locationError}</span>
+            <button
+                type="button"
+                onClick={() => setLocationError('')}
+                aria-label="Chiudi messaggio"
+                className="font-bold text-red-500"
+            >
+                ×
+            </button>
+        </div>
+    </div>
+)}
+ 
             {/* 1. Category Filters - TOP RIGHT */}
             <div className="absolute top-4 right-4 z-[400] flex flex-col space-y-2 pointer-events-auto">
                 <FilterButton 
